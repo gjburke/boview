@@ -26,6 +26,13 @@ docs = ["properdocs>=1.6.7,<2","properdocs-theme-mkdocs>=1.6.7,<2","mkdocs>=1.6,
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+boview = [
+    "models/predictor/*.joblib",
+    "models/segmentation/*.pt",
+    "models/keypoint/*.pt",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["--import-mode=importlib", "--strict-config", "--strict-markers"]
