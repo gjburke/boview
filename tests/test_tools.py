@@ -4,15 +4,19 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pytest
 
 from boview.pipeline.preprocess import depth_to_height, normalize_height
 from boview.pipeline.setup import load_color_frame, load_depth_frame
-from boview.tools.dataset import convert_depths
+from boview.tools import convert_depths, tune_model
+from boview.tools.cli import main
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
+
+# convert
 
 
 def test_convert_depths_success(tmp_path):
@@ -91,6 +95,55 @@ def test_convert_depths_cli(tmp_path):
     )  # Because normalizing the height formats it as 3-channel, 0-255 color
 
     np.testing.assert_array_equal(original_height_frame, new_height_frame)
+
+
+# tuning
+
+
+def test_tune_model_yaml(tmp_path):
+    config = tmp_path / "args.yaml"
+    config.write_text("epochs: 10\nbatch: 16\n")
+
+    with patch("boview.tools.tuning.YOLO") as mock_yolo:
+        tune_model("base.pt", "data.yaml", config)
+
+        mock_yolo.return_value.train.assert_called_once_with(
+            data="data.yaml", cfg=config
+        )
+
+
+def test_tune_model_no_yaml():
+    with patch("boview.tools.tuning.YOLO") as mock_yolo:
+        tune_model("base.pt", "data.yaml")
+
+        mock_yolo.return_value.train.assert_called_once_with(data="data.yaml", cfg=None)
+
+
+def test_tune_model_cli(tmp_path):
+    config = tmp_path / "args.yaml"
+    model = tmp_path / "model.py"
+    data = tmp_path / "data.yaml"
+    config.write_text("epochs: 10\nbatch: 16\n")
+
+    with patch("boview.tools.tuning.YOLO") as mock_yolo:
+        exit_code = main(
+            [
+                "tune",
+                "--base-model",
+                str(model),
+                "--dataset-yaml",
+                str(data),
+                "--args-yaml",
+                str(config),
+            ]
+        )
+
+        assert exit_code == 0
+
+        mock_yolo.return_value.train.assert_called_once_with(data=data, cfg=config)
+
+
+# cli
 
 
 def test_cli_unknown_command(tmp_path):
