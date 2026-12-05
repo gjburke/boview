@@ -4,7 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .dataset import convert_depths
+from .dataset import combine_datasets, convert_depths
 from .eval import eval_pipeline
 from .tuning import tune_model
 
@@ -14,6 +14,15 @@ def run_convert(args):
         depth_folder=args.depth_folder,
         output_folder=args.output_folder,
         camera_height=args.camera_height,
+    )
+
+
+def run_combine(args):
+    combine_datasets(
+        dataset_folders=args.datasets,
+        output_folder=args.output_folder,
+        split=args.split,
+        seed=args.seed,
     )
 
 
@@ -46,6 +55,21 @@ def main(argv=None) -> int:
     convert.add_argument("--output-folder", type=Path, required=True)
     convert.add_argument("--camera-height", type=int, required=True)
     convert.set_defaults(handler=run_convert)
+
+    combine = commands.add_parser(
+        "combine", help="Combine multiple datasets with a given train/val/test split"
+    )
+    combine.add_argument("--datasets", type=Path, nargs="+", required=True)
+    combine.add_argument("--output-folder", type=Path, required=True)
+    combine.add_argument(
+        "--split",
+        type=float,
+        nargs=3,
+        metavar=("TRAIN", "VAL", "TEST"),
+        default=(0.8, 0.1, 0.1),
+    )
+    combine.add_argument("--seed", type=int, default=42)
+    combine.set_defaults(handler=run_combine)
 
     tune = commands.add_parser(
         "tune", help="Tune a base model using a given dataset and configuration"

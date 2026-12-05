@@ -11,12 +11,12 @@ import pytest
 
 from boview.pipeline.preprocess import depth_to_height, normalize_height
 from boview.pipeline.setup import load_color_frame, load_depth_frame
-from boview.tools import convert_depths, eval_pipeline, tune_model
+from boview.tools import combine_datasets, convert_depths, eval_pipeline, tune_model
 from boview.tools.cli import main
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
-# convert
+# datasets
 
 
 def test_convert_depths_success(tmp_path):
@@ -95,6 +95,110 @@ def test_convert_depths_cli(tmp_path):
     )  # Because normalizing the height formats it as 3-channel, 0-255 color
 
     np.testing.assert_array_equal(original_height_frame, new_height_frame)
+
+
+def test_combine_datasets(tmp_path):
+    dataset = tmp_path / "dataset"
+    images = dataset / "images"
+    labels = dataset / "labels"
+    images.mkdir(parents=True)
+    labels.mkdir()
+
+    for i in range(20):
+        (images / f"frame{i}.jpg").touch()
+        (labels / f"frame{i}.txt").write_text("0 0.5 0.5 0.2 0.2\n")
+
+    output = tmp_path / "output"
+
+    combine_datasets(
+        dataset_folders=[dataset],
+        output_folder=output,
+        split=(0.8, 0.1, 0.1),
+    )
+
+    train = (output / "train.txt").read_text().splitlines()
+    val = (output / "val.txt").read_text().splitlines()
+    test = (output / "test.txt").read_text().splitlines()
+
+    assert (len(train), len(val), len(test)) == (16, 2, 2)
+
+    # Every image occurs exactly once across all splits.
+    all_paths = train + val + test
+    assert len(set(all_paths)) == 20
+
+
+def test_combine_datasets_fails(tmp_path):
+    with pytest.raises(ValueError):
+        combine_datasets(
+            dataset_folders=[],
+            output_folder=tmp_path,
+            split=(0.8, 0.2, 0.2),
+        )
+
+    with pytest.raises(ValueError):
+        combine_datasets(
+            dataset_folders=[],
+            output_folder=tmp_path,
+            split=(0.8, 0.1, 0.0),
+        )
+
+    with pytest.raises(ValueError):
+        combine_datasets(
+            dataset_folders=[],
+            output_folder=tmp_path,
+            split=(0.8, 0.1),
+        )
+
+
+def test_combine_datasets_cli(tmp_path):
+    dataset = tmp_path / "dataset"
+    images = dataset / "images"
+    labels = dataset / "labels"
+    images.mkdir(parents=True)
+    labels.mkdir()
+
+    for i in range(20):
+        (images / f"frame{i}.jpg").touch()
+        (labels / f"frame{i}.txt").write_text("0 0.5 0.5 0.2 0.2\n")
+
+    dataset2 = tmp_path / "dataset2"
+    images2 = dataset2 / "images"
+    labels2 = dataset2 / "labels"
+    images2.mkdir(parents=True)
+    labels2.mkdir()
+
+    for i in range(10):
+        (images2 / f"frame2{i}.jpg").touch()
+        (labels2 / f"frame2{i}.txt").write_text("0 0.5 0.5 0.2 0.2\n")
+
+    output = tmp_path / "output"
+
+    exit_code = main(
+        [
+            "combine",
+            "--datasets",
+            str(dataset),
+            str(dataset2),
+            "--output-folder",
+            str(output),
+            "--split",
+            "0.8",
+            "0.1",
+            "0.1",
+        ]
+    )
+
+    assert exit_code == 0
+
+    train = (output / "train.txt").read_text().splitlines()
+    val = (output / "val.txt").read_text().splitlines()
+    test = (output / "test.txt").read_text().splitlines()
+
+    assert (len(train), len(val), len(test)) == (24, 3, 3)
+
+    # Every image occurs exactly once across all splits.
+    all_paths = train + val + test
+    assert len(set(all_paths)) == 30
 
 
 # tuning
