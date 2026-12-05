@@ -19,7 +19,7 @@ def process_frame(
     segmentation_model: YOLO,
     keypoint_model: YOLO,
     weight_model: Pipeline,
-    min_iou: float = 0.90,
+    min_iou: float = 0.85,
     max_percentage_zero: float = 2.0,
 ) -> PipelineFrame:
     """Processes one aligned color/depth pair using already-loaded models

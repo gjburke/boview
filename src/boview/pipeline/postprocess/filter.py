@@ -81,7 +81,7 @@ def is_filtered(
 
 
 def filter_frame(
-    frame: PipelineFrame, min_iou: float = 0.90, max_percentage_zero: float = 2.0
+    frame: PipelineFrame, min_iou: float = 0.85, max_percentage_zero: float = 2.0
 ) -> PipelineFrame:
     """Checks segmentation quality before cleanup without changing the input
 
