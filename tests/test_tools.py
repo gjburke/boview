@@ -11,7 +11,7 @@ import pytest
 
 from boview.pipeline.preprocess import depth_to_height, normalize_height
 from boview.pipeline.setup import load_color_frame, load_depth_frame
-from boview.tools import convert_depths, tune_model
+from boview.tools import convert_depths, eval_pipeline, tune_model
 from boview.tools.cli import main
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -141,6 +141,96 @@ def test_tune_model_cli(tmp_path):
         assert exit_code == 0
 
         mock_yolo.return_value.train.assert_called_once_with(data=data, cfg=config)
+
+
+# eval
+
+
+def test_eval_pipeline(tmp_path):
+    depth_dir = tmp_path / "depth"
+    color_dir = tmp_path / "color"
+
+    depth_dir.mkdir()
+    color_dir.mkdir()
+
+    test_depth_frame = DATA_DIR / "depth.png"
+    test_color_frame = DATA_DIR / "color.jpg"
+    depth_frame_path = depth_dir / "depth.png"
+    color_frame_path = color_dir / "color.png"
+    shutil.copy2(test_depth_frame, depth_frame_path)
+    shutil.copy2(test_color_frame, color_frame_path)
+
+    camera_height = 3154
+
+    results = eval_pipeline(
+        color_folder=color_dir, depth_folder=depth_dir, camera_height=camera_height
+    )
+
+    assert results["num_frames"] == 1
+    assert results["mean_time_s"] > 0
+
+    label_dir = tmp_path / "label"
+    label_dir.mkdir()
+    label_path = label_dir / "label.txt"
+    with open(label_path, "w") as file:
+        file.write("336")
+
+    csv_path = tmp_path / "results.csv"
+
+    results = eval_pipeline(
+        color_folder=color_dir,
+        depth_folder=depth_dir,
+        camera_height=camera_height,
+        label_folder=label_dir,
+        output_csv=csv_path,
+    )
+
+    assert csv_path.is_file()
+    assert results["num_frames"] == 1
+    assert results["mae"] < 10
+
+
+def test_eval_pipeline_cli(tmp_path):
+    depth_dir = tmp_path / "depth"
+    color_dir = tmp_path / "color"
+
+    depth_dir.mkdir()
+    color_dir.mkdir()
+
+    test_depth_frame = DATA_DIR / "depth.png"
+    test_color_frame = DATA_DIR / "color.jpg"
+    depth_frame_path = depth_dir / "depth.png"
+    color_frame_path = color_dir / "color.png"
+    shutil.copy2(test_depth_frame, depth_frame_path)
+    shutil.copy2(test_color_frame, color_frame_path)
+
+    camera_height = 3154
+
+    label_dir = tmp_path / "label"
+    label_dir.mkdir()
+    label_path = label_dir / "label.txt"
+    with open(label_path, "w") as file:
+        file.write("336")
+
+    csv_path = tmp_path / "results.csv"
+
+    exit_code = main(
+        [
+            "eval",
+            "--color-folder",
+            str(color_dir),
+            "--depth-folder",
+            str(depth_dir),
+            "--camera-height",
+            str(camera_height),
+            "--label-folder",
+            str(label_dir),
+            "--output-csv",
+            str(csv_path),
+        ]
+    )
+    assert exit_code == 0
+    assert csv_path.is_file()
 
 
 # cli

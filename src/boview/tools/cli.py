@@ -5,19 +5,34 @@ import sys
 from pathlib import Path
 
 from .dataset import convert_depths
+from .eval import eval_pipeline
 from .tuning import tune_model
 
 
 def run_convert(args):
     convert_depths(
-        args.depth_folder,
-        args.output_folder,
-        args.camera_height,
+        depth_folder=args.depth_folder,
+        output_folder=args.output_folder,
+        camera_height=args.camera_height,
     )
 
 
 def run_tune(args):
-    tune_model(args.base_model, args.dataset_yaml, args.args_yaml)
+    tune_model(
+        base_model=args.base_model,
+        dataset_yaml=args.dataset_yaml,
+        args_yaml=args.args_yaml,
+    )
+
+
+def run_eval(args):
+    eval_pipeline(
+        color_folder=args.color_folder,
+        depth_folder=args.depth_folder,
+        camera_height=args.camera_height,
+        label_folder=args.label_folder,
+        output_csv=args.output_csv,
+    )
 
 
 def main(argv=None) -> int:
@@ -39,6 +54,16 @@ def main(argv=None) -> int:
     tune.add_argument("--dataset-yaml", type=Path, required=True)
     tune.add_argument("--args-yaml", type=Path, default=None)
     tune.set_defaults(handler=run_tune)
+
+    evaluate = commands.add_parser(
+        "eval", help="Eval the pipeline over color and depth images"
+    )
+    evaluate.add_argument("--color-folder", type=Path, required=True)
+    evaluate.add_argument("--depth-folder", type=Path, required=True)
+    evaluate.add_argument("--camera-height", type=float, required=True)
+    evaluate.add_argument("--label-folder", type=Path, default=None)
+    evaluate.add_argument("--output-csv", type=Path, default=None)
+    evaluate.set_defaults(handler=run_eval)
 
     args = parser.parse_args(argv)
 
