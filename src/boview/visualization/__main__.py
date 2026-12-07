@@ -11,7 +11,7 @@ def main():
     """Opens the viewer and starts the Qt event loop."""
     app = QApplication(sys.argv)
     viewer = ViewerWindow()
-    viewer.resize(600, 400)
+    viewer.resize(1000, 650)
     viewer.show()
     return app.exec()
 

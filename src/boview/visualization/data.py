@@ -20,9 +20,6 @@ from ..pipeline.vision import (
     segment_frame,
 )
 
-COLORS = ["red", "green", "blue"]
-SHAPES = {"Circle": "o", "Square": "s", "Triangle": "t"}
-
 STAGE_OPTIONS = {
     "start": {"bases": ("color", "depth"), "overlays": ()},
     "preprocess": {"bases": ("color", "height"), "overlays": ()},

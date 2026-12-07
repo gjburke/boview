@@ -1,11 +1,17 @@
 """Text display for submitted statistics."""
 
-from PySide6.QtWidgets import QLabel
+from pprint import pformat
+
+from PySide6.QtWidgets import QPlainTextEdit
 
 
-class StatisticsPanel(QLabel):
+class StatisticsPanel(QPlainTextEdit):
     """Displays the supplied dictionary as plain text."""
 
-    def display(self, values: dict[str, str]):
+    def __init__(self):
+        super().__init__()
+        self.setReadOnly(True)
+
+    def display(self, values: dict):
         """Replaces the text with the supplied values."""
-        self.setText(str(values))
+        self.setPlainText(pformat(values, sort_dicts=False))
