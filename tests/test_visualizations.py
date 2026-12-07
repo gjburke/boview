@@ -41,6 +41,8 @@ def test_submit_inspects_frame(monkeypatch):
             max_percentage_zero=2.0,
         )
         assert viewer.result.frames["model"].status == "accepted"
+        assert viewer.stage_buttons["model"].isChecked()
+        assert sum(button.isChecked() for button in viewer.stage_buttons.values()) == 1
         assert viewer.canvas.base_selector.currentText() == "Color"
         viewer.canvas.overlay_toggles["refined_mask"].click()
         assert viewer.canvas.mask_item.isVisible()
@@ -59,7 +61,11 @@ def test_submit_inspects_frame(monkeypatch):
         viewer.statistics.features_toggle.click()
         assert not viewer.statistics.features_content.isHidden()
 
-        viewer.stage_selector.setCurrentText("start")
+        viewer.stage_buttons["start"].click()
+        assert viewer.stage_buttons["start"].isChecked()
+        assert not viewer.stage_buttons["model"].isChecked()
+        viewer.stage_buttons["start"].click()
+        assert viewer.stage_buttons["start"].isChecked()
         app.processEvents()
         np.testing.assert_array_equal(
             viewer.canvas.image_item.image, viewer.color_frame
@@ -80,13 +86,13 @@ def test_submit_inspects_frame(monkeypatch):
             viewer.canvas.image_item.getLevels(), (0, viewer.depth_frame.max())
         )
 
-        viewer.stage_selector.setCurrentText("preprocess")
+        viewer.stage_buttons["preprocess"].click()
         viewer.canvas.base_selector.setCurrentText("Height")
         np.testing.assert_array_equal(
             viewer.canvas.image_item.image,
             viewer.result.frames["preprocess"].height_frame,
         )
-        viewer.stage_selector.setCurrentText("align")
+        viewer.stage_buttons["align"].click()
         assert viewer.canvas.base_selector.currentText() == "Height"
         np.testing.assert_array_equal(
             viewer.canvas.image_item.image, viewer.result.frames["align"].height_frame

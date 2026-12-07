@@ -3,7 +3,7 @@
 import cv2
 import numpy as np
 from PySide6.QtWidgets import (
-    QComboBox,
+    QButtonGroup,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
@@ -43,10 +43,30 @@ class ViewerWindow(QWidget):
         self.max_percentage_zero = QLineEdit()
         self.max_percentage_zero.setPlaceholderText("2.0")
 
-        self.stage_selector = QComboBox()
-        self.stage_selector.setEnabled(False)
+        self.stage_group = QButtonGroup(self)
+        self.stage_group.setExclusive(True)
+        self.stage_buttons: dict[str, QPushButton] = {}
+        self.stage_bar = QWidget()
+        self.stage_bar.setEnabled(False)
+        self.stage_layout = QHBoxLayout(self.stage_bar)
+        self.stage_layout.setContentsMargins(0, 0, 0, 0)
+        self.stage_layout.setSpacing(2)
+        self.stage_bar.setStyleSheet(
+            "QPushButton { padding: 4px 6px; border: 1px solid palette(mid);"
+            " border-radius: 4px; background-color: palette(button); }"
+            "QPushButton:hover { background-color: palette(midlight); }"
+            "QPushButton:checked { background-color: #2563eb; color: white;"
+            " border-color: #2563eb; }"
+        )
 
         self.submit_button = QPushButton("Submit")
+        self.submit_button.setStyleSheet(
+            "QPushButton { background-color: #238636; color: white;"
+            " border: 1px solid #1b6b2f; border-radius: 4px;"
+            " padding: 4px 16px; font-weight: bold; }"
+            "QPushButton:hover { background-color: #2ea043; }"
+            "QPushButton:pressed { background-color: #196c2e; }"
+        )
         self.canvas = Canvas()
         self.statistics = StatisticsPanel()
 
@@ -55,7 +75,8 @@ class ViewerWindow(QWidget):
 
         navigation = QHBoxLayout()
         navigation.addWidget(QLabel("Stage"))
-        navigation.addWidget(self.stage_selector, 1)
+        navigation.addWidget(self.stage_bar, 1)
+        navigation.addSpacing(12)
         navigation.addWidget(self.submit_button)
         layout.addLayout(navigation)
 
@@ -65,7 +86,7 @@ class ViewerWindow(QWidget):
         layout.addLayout(content, 1)
 
         self.submit_button.clicked.connect(self.submit)
-        self.stage_selector.currentTextChanged.connect(self.refresh_view)
+        self.stage_group.buttonClicked.connect(self.refresh_view)
 
     def build_input_section(self, layout: QVBoxLayout):
         """Adds file selectors and numeric settings above the displays
@@ -196,21 +217,39 @@ class ViewerWindow(QWidget):
         self.depth_frame = depth
         self.result = result
 
-        self.stage_selector.blockSignals(True)
-        self.stage_selector.clear()
-        self.stage_selector.addItems(result.frames)
-        self.stage_selector.setEnabled(True)
-        self.stage_selector.setCurrentIndex(self.stage_selector.count() - 1)
-        self.stage_selector.blockSignals(False)
+        self.update_stage_buttons()
 
         self.refresh_view()
+
+    def update_stage_buttons(self):
+        """Creates mutually exclusive buttons for the reached inspection stages
+
+        Selects the final reached stage after each successful submission.
+        """
+        for button in self.stage_buttons.values():
+            self.stage_group.removeButton(button)
+            self.stage_layout.removeWidget(button)
+            button.hide()
+            button.deleteLater()
+        self.stage_buttons.clear()
+
+        for stage in self.result.frames:
+            button = QPushButton(stage.title())
+            button.setCheckable(True)
+            button.setProperty("stage", stage)
+            self.stage_group.addButton(button)
+            self.stage_layout.addWidget(button, 1)
+            self.stage_buttons[stage] = button
+
+        self.stage_buttons[next(reversed(self.stage_buttons))].setChecked(True)
+        self.stage_bar.setEnabled(True)
 
     def refresh_view(self, *_):
         """Passes the current inspection and selected stage to both displays"""
         if self.result is None:
             return
 
-        stage = self.stage_selector.currentText()
+        stage = self.stage_group.checkedButton().property("stage")
         self.canvas.display(self.result, stage)
         self.statistics.display(
             self.result,
