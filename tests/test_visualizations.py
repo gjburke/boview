@@ -42,7 +42,13 @@ def test_submit_inspects_frame(monkeypatch):
         assert viewer.result.frames["model"].status == "accepted"
         assert viewer.canvas.base_selector.currentText() == "Color"
         viewer.canvas.overlay_toggles["refined_mask"].click()
-        assert "Overlays: Refined mask" in viewer.canvas.display_summary.text()
+        assert viewer.canvas.mask_item.isVisible()
+        viewer.canvas.overlay_toggles["keypoints"].click()
+        assert viewer.canvas.keypoint_item.isVisible()
+        np.testing.assert_allclose(
+            np.column_stack(viewer.canvas.keypoint_item.getData()),
+            viewer.result.frames["model"].keypoints,
+        )
         np.testing.assert_array_equal(
             viewer.canvas.image_item.image, viewer.result.frames["model"].color_frame
         )
@@ -60,9 +66,11 @@ def test_submit_inspects_frame(monkeypatch):
         assert viewer.statistics.value_labels["stage"].text() == "start"
         assert viewer.statistics.value_labels["predicted_weight"].isHidden()
         assert viewer.statistics.features_toggle.isHidden()
+        assert not viewer.canvas.mask_item.isVisible()
+        assert viewer.canvas.mask_item.image is None
+        assert not viewer.canvas.keypoint_item.isVisible()
+        assert len(viewer.canvas.keypoint_item.points()) == 0
         viewer.canvas.base_selector.setCurrentText("Depth")
-        assert "Base image: Depth" in viewer.canvas.display_summary.text()
-        assert "Overlays: None" in viewer.canvas.display_summary.text()
         assert not viewer.canvas.overlay_toggles["refined_mask"].isEnabled()
         np.testing.assert_array_equal(
             viewer.canvas.image_item.image, viewer.depth_frame
@@ -90,6 +98,65 @@ def test_submit_inspects_frame(monkeypatch):
         inspect.assert_called_once()
     finally:
         viewer.close()
+
+
+def test_canvas_overlay_colors_and_missing_outputs(monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6")
+    pytest.importorskip("pyqtgraph")
+    from dataclasses import replace
+
+    from PySide6.QtWidgets import QApplication
+
+    from boview.pipeline.frame import PipelineFrame
+    from boview.visualization.canvas import MASK_COLORS, Canvas
+
+    app = QApplication.instance() or QApplication([])
+    canvas = Canvas()
+    frame = PipelineFrame(
+        color_frame=np.zeros((2, 2, 3), dtype=np.uint8),
+        height_frame=np.ones((2, 2), dtype=np.uint16),
+        camera_height=3154,
+        color_mask=np.array([[True, False], [True, False]]),
+        height_mask=np.array([[False, True], [True, False]]),
+        stage="segment",
+    )
+
+    try:
+        canvas.display_image(frame, "color", ("color_mask", "height_mask"))
+        np.testing.assert_array_equal(
+            canvas.mask_item.image,
+            [
+                [MASK_COLORS["color_mask"], MASK_COLORS["height_mask"]],
+                [MASK_COLORS["overlap"], (0, 0, 0, 0)],
+            ],
+        )
+        canvas.display_image(frame, "height", ("refined_mask",))
+        np.testing.assert_array_equal(
+            canvas.mask_item.image[frame.height_mask],
+            [MASK_COLORS["refined_mask"]] * 2,
+        )
+
+        points = np.ones((15, 2))
+        points[0] = (0, 0)
+        points[1, 0] = np.nan
+        points[2, 1] = np.inf
+        canvas.display_image(replace(frame, keypoints=points), "color", ("keypoints",))
+        assert len(canvas.keypoint_item.points()) == 12
+        hips = [p for p in canvas.keypoint_item.points() if p.data() in (10, 14)]
+        assert len(hips) == 2
+        assert all(p.size() == 11 for p in hips)
+        assert canvas.keypoint_item.opts["tip"](x=1, y=1, data=10) == "Hip keypoint 10"
+
+        rejected = replace(frame, color_mask=None, status="rejected")
+        canvas.display(data.InspectionResult({"segment": rejected}, {}), "segment")
+        app.processEvents()
+        assert not canvas.overlay_toggles["color_mask"].isEnabled()
+        assert canvas.overlay_toggles["height_mask"].isEnabled()
+        assert canvas.mask_item.image is None
+        assert len(canvas.keypoint_item.points()) == 0
+    finally:
+        canvas.close()
 
 
 def test_inspect_sample_frame():
