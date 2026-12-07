@@ -20,6 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+visualization = ["PySide6>=6.8,<7", "pyqtgraph>=0.13.7,<0.15"]
 dev = ["build>=1.2,<2", "pytest>=8,<10", "ruff>=0.11,<1"]
 docs = ["properdocs>=1.6.7,<2","properdocs-theme-mkdocs>=1.6.7,<2","mkdocs>=1.6,<2", "mkdocstrings[python]>=1.0.7,<2", "mkdocs-gen-files", "mkdocs-literate-nav"]
 
