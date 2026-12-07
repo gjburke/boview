@@ -6,6 +6,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
+from boview.pipeline.postprocess.rotate import get_rotation_matrix, rotate_frame
 from boview.pipeline.setup import load_color_frame, load_depth_frame
 from boview.visualization import data
 
@@ -234,6 +235,15 @@ def test_inspect_sample_frame():
     np.testing.assert_array_equal(
         result.frames["preprocess"].height_frame, expected_height
     )
+    for stage in ("segment", "filter", "postprocess", "keypoint"):
+        np.testing.assert_array_equal(
+            result.frames[stage].height_frame, expected_height
+        )
+
+    rotation = get_rotation_matrix(result.frames["keypoint"].height_mask)
+    rotated_height = rotate_frame(result.frames["preprocess"].height_frame, rotation)
+    for stage in ("align", "model"):
+        np.testing.assert_array_equal(result.frames[stage].height_frame, rotated_height)
     assert result.frames["start"].color_mask is None
     assert result.frames["segment"].mask_iou is None
     assert result.frames["postprocess"].keypoints is None

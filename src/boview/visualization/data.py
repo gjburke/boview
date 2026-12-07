@@ -1,6 +1,6 @@
 """Saved processing stages and inspection statistics."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache, partial
 from pathlib import Path
 from time import perf_counter
@@ -12,6 +12,7 @@ from ultralytics import YOLO
 from ..pipeline.frame import PipelineFrame
 from ..pipeline.model import load_weight_model, model_frame
 from ..pipeline.postprocess import align_frame, filter_frame, postprocess_frame
+from ..pipeline.postprocess.rotate import get_rotation_matrix, rotate_frame
 from ..pipeline.preprocess import preprocess_frame
 from ..pipeline.vision import (
     keypoint_frame,
@@ -26,7 +27,9 @@ class InspectionResult:
     """Stores reached stages and their processing durations in seconds.
 
     Attributes:
-        frames: stage names mapped to snapshots, including a rejected final stage
+        frames: stage names mapped to snapshots, including a rejected final stage;
+            height_frame stores raw depth at start, then full preprocessed height,
+            rotated from align onward, rather than the masked model inputs
         timings: per-stage stage_time_s and cumulative elapsed_time_s; model
             loading is excluded and the unprocessed start stage has zero times
 
@@ -67,7 +70,9 @@ def inspect_frame(
     Returns:
         result: start, preprocess, segment, filter, postprocess, keypoint, align,
             and model snapshots in order, stopping after a rejected stage.
-            Only start stores raw depth in height_frame; later frames store height.
+            Only start stores raw depth in height_frame; later snapshots retain
+            the full preprocessed height, rotated from align onward. Processing
+            and prediction still use the cleaned, masked height internally.
 
     Raises:
         ValueError: invalid inputs or thresholds; unexpected processing and model
@@ -111,6 +116,17 @@ def inspect_frame(
             "stage_time_s": end_time - stage_time,
             "elapsed_time_s": end_time - start_time,
         }
+
+    # Prepare full-scene display heights after processing so model inputs and
+    # stage timings are unaffected by the inspection-only copies and rotation.
+    display_height = frames["preprocess"].height_frame
+    for name, snapshot in frames.items():
+        if name == "start":
+            continue
+        if name == "align":
+            rotation = get_rotation_matrix(frames["keypoint"].height_mask)
+            display_height = rotate_frame(display_height, rotation)
+        frames[name] = replace(snapshot, height_frame=display_height)
 
     return InspectionResult(frames, timings)
 
