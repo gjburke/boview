@@ -43,16 +43,20 @@ def test_submit_inspects_frame(monkeypatch):
         np.testing.assert_array_equal(
             viewer.canvas.image_item.image, viewer.result.frames["model"].color_frame
         )
-        statistics = viewer.statistics.toPlainText()
-        assert "'predicted_weight':" in statistics
-        assert "'actual_weight': 336.0" in statistics
+        assert viewer.statistics.value_labels["stage"].text() == "model"
+        assert viewer.statistics.value_labels["predicted_weight"].text().endswith("kg")
+        assert viewer.statistics.value_labels["actual_weight"].text() == "336.0 kg"
+        viewer.statistics.features_toggle.click()
+        assert not viewer.statistics.features_content.isHidden()
 
         viewer.stage_selector.setCurrentText("start")
         app.processEvents()
         np.testing.assert_array_equal(
             viewer.canvas.image_item.image, viewer.color_frame
         )
-        assert viewer.statistics.toPlainText() == statistics
+        assert viewer.statistics.value_labels["stage"].text() == "start"
+        assert viewer.statistics.value_labels["predicted_weight"].isHidden()
+        assert viewer.statistics.features_toggle.isHidden()
         inspect.assert_called_once()
     finally:
         viewer.close()

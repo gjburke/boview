@@ -184,7 +184,7 @@ class ViewerWindow(QWidget):
         self.canvas.view.autoRange()
 
     def refresh_view(self, *_):
-        """Shows the selected stage's color frame and the final inspection statistics."""
+        """Shows the selected stage's color frame and statistics."""
         if self.result is None:
             return
         frame = self.result.frames[self.stage_selector.currentText()]
@@ -192,7 +192,7 @@ class ViewerWindow(QWidget):
         self.statistics.display(
             get_statistics(
                 self.result,
-                next(reversed(self.result.frames)),
+                self.stage_selector.currentText(),
                 actual_weight=self.selection["actual_weight"],
             )
         )
