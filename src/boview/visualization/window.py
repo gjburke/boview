@@ -17,17 +17,18 @@ from PySide6.QtWidgets import (
 
 from ..pipeline.setup import load_color_frame, load_depth_frame
 from .canvas import Canvas
-from .data import STAGE_OPTIONS
+from .data import STAGE_OPTIONS, InspectionResult, get_statistics, inspect_frame
 from .statistics import StatisticsPanel
 
 
 class ViewerWindow(QWidget):
-    """Previews a loaded color frame and the selected inspection configuration."""
+    """Displays inspection stages and final statistics for a color/depth pair."""
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("BoViEW configuration preview")
+        self.setWindowTitle("BoViEW frame inspection")
         self.selection: dict | None = None
+        self.result: InspectionResult | None = None
         self.color_frame: np.ndarray | None = None
         self.depth_frame: np.ndarray | None = None
 
@@ -57,7 +58,6 @@ class ViewerWindow(QWidget):
         navigation.addWidget(self.stage_selector)
         navigation.addWidget(self.submit_button)
         layout.addLayout(navigation)
-        layout.addWidget(QLabel("Preview only: stages do not process the image yet."))
 
         content = QHBoxLayout()
         content.addWidget(self.canvas, 3)
@@ -149,7 +149,7 @@ class ViewerWindow(QWidget):
         }
 
     def submit(self):
-        """Loads inputs through the pipeline loaders and saves a preview configuration."""
+        """Loads inputs, runs inspection, and saves the reached stages for display."""
         try:
             configuration = self.get_configuration()
             color = load_color_frame(configuration["color_frame"])
@@ -160,21 +160,39 @@ class ViewerWindow(QWidget):
                 raise ValueError(
                     "Color and depth frames must have matching dimensions."
                 )
+            result = inspect_frame(
+                color_frame=color,
+                depth_frame=depth,
+                camera_height=configuration["camera_height"],
+                min_iou=configuration["min_iou"],
+                max_percentage_zero=configuration["max_percentage_zero"],
+            )
         except (ValueError, OSError, cv2.error) as exc:
-            QMessageBox.warning(self, "Unable to load frames", str(exc))
+            QMessageBox.warning(self, "Unable to inspect frames", str(exc))
             return
 
         self.selection = configuration
         self.color_frame = color
         self.depth_frame = depth
+        self.result = result
+        self.stage_selector.blockSignals(True)
+        self.stage_selector.clear()
+        self.stage_selector.addItems(result.frames)
+        self.stage_selector.setCurrentIndex(self.stage_selector.count() - 1)
+        self.stage_selector.blockSignals(False)
         self.refresh_view()
         self.canvas.view.autoRange()
 
     def refresh_view(self, *_):
-        """Shows the loaded RGB image and submitted settings with the selected stage."""
-        if self.selection is None:
+        """Shows the selected stage's color frame and the final inspection statistics."""
+        if self.result is None:
             return
-        self.canvas.display_image(self.color_frame)
+        frame = self.result.frames[self.stage_selector.currentText()]
+        self.canvas.display_image(frame.color_frame)
         self.statistics.display(
-            {**self.selection, "stage": self.stage_selector.currentText()}
+            get_statistics(
+                self.result,
+                next(reversed(self.result.frames)),
+                actual_weight=self.selection["actual_weight"],
+            )
         )

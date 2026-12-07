@@ -1,12 +1,61 @@
 """End-to-end inspection using the sample images and bundled models."""
 
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pytest
 
 from boview.pipeline.setup import load_color_frame, load_depth_frame
 from boview.visualization import data
+
+
+def test_submit_inspects_frame(monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6")
+    pytest.importorskip("pyqtgraph")
+    from PySide6.QtWidgets import QApplication
+
+    from boview.visualization.window import ViewerWindow
+
+    app = QApplication.instance() or QApplication([])
+    viewer = ViewerWindow()
+    sample = Path(__file__).resolve().parent / "data"
+    viewer.color_path.setText(str(sample / "color.jpg"))
+    viewer.depth_path.setText(str(sample / "depth.png"))
+    viewer.camera_height.setText("3154")
+    viewer.actual_weight.setText("336")
+
+    try:
+        with patch(
+            "boview.visualization.window.inspect_frame", wraps=data.inspect_frame
+        ) as inspect:
+            viewer.submit_button.click()
+
+        inspect.assert_called_once_with(
+            color_frame=viewer.color_frame,
+            depth_frame=viewer.depth_frame,
+            camera_height=3154,
+            min_iou=0.85,
+            max_percentage_zero=2.0,
+        )
+        assert viewer.result.frames["model"].status == "accepted"
+        np.testing.assert_array_equal(
+            viewer.canvas.image_item.image, viewer.result.frames["model"].color_frame
+        )
+        statistics = viewer.statistics.toPlainText()
+        assert "'predicted_weight':" in statistics
+        assert "'actual_weight': 336.0" in statistics
+
+        viewer.stage_selector.setCurrentText("start")
+        app.processEvents()
+        np.testing.assert_array_equal(
+            viewer.canvas.image_item.image, viewer.color_frame
+        )
+        assert viewer.statistics.toPlainText() == statistics
+        inspect.assert_called_once()
+    finally:
+        viewer.close()
 
 
 def test_inspect_sample_frame():
