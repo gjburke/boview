@@ -1,4 +1,4 @@
-"""Grouped statistics for the selected inspection stage."""
+"""Grouped statistics for the selected inspection stage"""
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -11,9 +11,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .data import InspectionResult, get_statistics
+
 
 class StatisticsPanel(QScrollArea):
-    """Displays available diagnostics, timings, prediction, and optional features."""
+    """Displays stage diagnostics, timings, predictions, and optional features"""
 
     def __init__(self):
         super().__init__()
@@ -81,15 +83,43 @@ class StatisticsPanel(QScrollArea):
         layout.addWidget(self.features_toggle)
         layout.addWidget(self.features_content)
         layout.addStretch()
-        self.display({})
+        self._display_values({})
 
     def toggle_features(self, expanded: bool):
-        """Expands or collapses the feature values."""
+        """Expands or collapses the feature values
+
+        Args:
+            expanded: whether to show the feature rows
+        """
         self.features_content.setVisible(expanded)
         self.features_toggle.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
 
-    def display(self, values: dict):
-        """Shows supplied values and hides rows and groups with no data."""
+    def display(
+        self,
+        result: InspectionResult,
+        stage: str,
+        actual_weight: float | None = None,
+    ):
+        """Prepares and displays statistics for a saved inspection stage
+
+        Args:
+            result: saved inspection frames and timings
+            stage: reached stage to display
+            actual_weight: optional finite, nonnegative ground truth weight
+
+        Raises:
+            KeyError: the selected stage was not reached
+            ValueError: actual_weight is negative or nonfinite
+        """
+        self._display_values(get_statistics(result, stage, actual_weight))
+
+    def _display_values(self, values: dict):
+        """Formats available values and hides empty rows and groups
+
+        Args:
+            values: statistics prepared by get_statistics, or an empty dictionary
+                to clear the panel
+        """
         for group, form, rows in self.groups:
             available = False
             for index, (key, _, spec, unit) in enumerate(rows):
@@ -97,12 +127,14 @@ class StatisticsPanel(QScrollArea):
                 form.setRowVisible(index, value is not None)
                 if value is None:
                     continue
+
                 available = True
                 label = self.value_labels[key]
                 if key in ("stage_time_s", "elapsed_time_s"):
                     value *= 1000
                 elif key == "rel_error":
                     value *= 100
+
                 text = format(value, spec) if spec else str(value).replace("_", " ")
                 label.setText(f"{text} {unit}".rstrip())
                 if key == "status":

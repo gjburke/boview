@@ -1,9 +1,8 @@
-"""Controls, layout, and interactions for the visualization."""
+"""Controls, layout, and interactions for the visualization"""
 
 import cv2
 import numpy as np
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QFileDialog,
     QFormLayout,
@@ -18,51 +17,12 @@ from PySide6.QtWidgets import (
 
 from ..pipeline.setup import load_color_frame, load_depth_frame
 from .canvas import Canvas
-from .data import InspectionResult, get_statistics, inspect_frame
+from .data import InspectionResult, inspect_frame
 from .statistics import StatisticsPanel
-
-STAGE_OPTIONS = {
-    "start": {"bases": ("color", "depth"), "overlays": ()},
-    "preprocess": {"bases": ("color", "height"), "overlays": ()},
-    "segment": {
-        "bases": ("color", "height"),
-        "overlays": ("color_mask", "height_mask"),
-    },
-    "filter": {
-        "bases": ("color", "height"),
-        "overlays": ("color_mask", "height_mask"),
-    },
-    "postprocess": {
-        "bases": ("color", "height"),
-        "overlays": ("refined_mask",),
-    },
-    "keypoint": {
-        "bases": ("color", "height"),
-        "overlays": ("refined_mask", "keypoints"),
-    },
-    "align": {
-        "bases": ("color", "height"),
-        "overlays": ("refined_mask", "keypoints"),
-    },
-    "model": {
-        "bases": ("color", "height"),
-        "overlays": ("refined_mask", "keypoints"),
-    },
-}
-# At start, depth is stored in height_frame. From postprocess onward,
-# refined_mask refers to height_mask. Rendering will also need to check
-# that the requested arrays exist in the selected snapshot.
-
-OVERLAY_LABELS = {
-    "color_mask": "Color mask",
-    "height_mask": "Height mask",
-    "refined_mask": "Refined mask",
-    "keypoints": "Keypoints",
-}
 
 
 class ViewerWindow(QWidget):
-    """Displays inspection stages and statistics for a color/depth pair."""
+    """Loads frame pairs and coordinates stage selection across both displays"""
 
     def __init__(self):
         super().__init__()
@@ -84,7 +44,7 @@ class ViewerWindow(QWidget):
         self.max_percentage_zero.setPlaceholderText("2.0")
 
         self.stage_selector = QComboBox()
-        self.stage_selector.addItems(STAGE_OPTIONS)
+        self.stage_selector.setEnabled(False)
 
         self.submit_button = QPushButton("Submit")
         self.canvas = Canvas()
@@ -100,72 +60,19 @@ class ViewerWindow(QWidget):
         layout.addLayout(navigation)
 
         content = QHBoxLayout()
-        image_column = QVBoxLayout()
-        self.build_display_section(image_column)
-        image_column.addWidget(self.canvas, 1)
-        image_column.addWidget(self.display_summary)
-        content.addLayout(image_column, 3)
+        content.addWidget(self.canvas, 3)
         content.addWidget(self.statistics, 2)
         layout.addLayout(content, 1)
 
         self.submit_button.clicked.connect(self.submit)
-        self.stage_selector.currentTextChanged.connect(self.refresh_display_options)
         self.stage_selector.currentTextChanged.connect(self.refresh_view)
-        self.refresh_display_options()
-
-    def build_display_section(self, layout: QVBoxLayout):
-        """Adds a compact display toolbar directly above the canvas."""
-        controls = QHBoxLayout()
-        controls.addWidget(QLabel("Base"))
-        self.base_selector = QComboBox()
-        controls.addWidget(self.base_selector)
-
-        self.overlay_toggles = {}
-        for key, label in OVERLAY_LABELS.items():
-            toggle = QCheckBox(label)
-            toggle.toggled.connect(self.update_display_summary)
-            self.overlay_toggles[key] = toggle
-            controls.addWidget(toggle)
-
-        controls.addStretch()
-        layout.addLayout(controls)
-        self.display_summary = QLabel()
-        self.display_summary.setWordWrap(True)
-        self.display_summary.setToolTip(
-            "Preview only: base and overlay choices are not applied yet."
-        )
-        self.base_selector.currentTextChanged.connect(self.update_display_summary)
-
-    def refresh_display_options(self, *_):
-        """Offers the mapped choices without changing canvas rendering."""
-        options = STAGE_OPTIONS[self.stage_selector.currentText()]
-        previous_base = self.base_selector.currentData()
-        self.base_selector.blockSignals(True)
-        self.base_selector.clear()
-        for base in options["bases"]:
-            self.base_selector.addItem(base.title(), base)
-        index = self.base_selector.findData(previous_base)
-        self.base_selector.setCurrentIndex(max(index, 0))
-        self.base_selector.blockSignals(False)
-        for key, toggle in self.overlay_toggles.items():
-            toggle.setEnabled(key in options["overlays"])
-            toggle.setVisible(key in options["overlays"])
-        self.update_display_summary()
-
-    def update_display_summary(self, *_):
-        """Reports the current choices while rendering is still a placeholder."""
-        overlays = [
-            toggle.text()
-            for toggle in self.overlay_toggles.values()
-            if toggle.isEnabled() and toggle.isChecked()
-        ]
-        self.display_summary.setText(
-            f"Base image: {self.base_selector.currentText()} · "
-            f"Overlays: {', '.join(overlays) or 'None'} (preview)"
-        )
 
     def build_input_section(self, layout: QVBoxLayout):
-        """Adds file selectors and numeric configuration fields above the canvas."""
+        """Adds file selectors and numeric settings above the displays
+
+        Args:
+            layout: window layout to receive the input controls
+        """
         files = QFormLayout()
         for name, field in (
             ("Color frame", self.color_path),
@@ -195,13 +102,25 @@ class ViewerWindow(QWidget):
         layout.addLayout(parameters)
 
     def select_image(self, field: QLineEdit):
-        """Puts the selected image path in the corresponding input field."""
+        """Opens a file picker and fills the corresponding image path
+
+        Args:
+            field: input field to receive the selected path
+        """
         path, _ = QFileDialog.getOpenFileName(self, "Select frame")
         if path:
             field.setText(path)
 
     def get_configuration(self) -> dict:
-        """Reads and validates inputs, applying defaults to blank thresholds."""
+        """Reads input paths and settings, applying defaults to blank thresholds
+
+        Returns:
+            configuration: image paths, camera height, optional actual weight,
+                and filtering thresholds
+
+        Raises:
+            ValueError: an image path is missing or a numeric setting is invalid
+        """
         color_path = self.color_path.text().strip()
         depth_path = self.depth_path.text().strip()
         if not color_path or not depth_path:
@@ -246,7 +165,11 @@ class ViewerWindow(QWidget):
         }
 
     def submit(self):
-        """Loads inputs, runs inspection, and saves the reached stages for display."""
+        """Loads frame inputs and runs inspection before updating both displays
+
+        Shows a warning for invalid inputs or image-loading errors and keeps the
+        previous inspection displayed when submission fails.
+        """
         try:
             configuration = self.get_configuration()
             color = load_color_frame(configuration["color_frame"])
@@ -272,25 +195,25 @@ class ViewerWindow(QWidget):
         self.color_frame = color
         self.depth_frame = depth
         self.result = result
+
         self.stage_selector.blockSignals(True)
         self.stage_selector.clear()
         self.stage_selector.addItems(result.frames)
+        self.stage_selector.setEnabled(True)
         self.stage_selector.setCurrentIndex(self.stage_selector.count() - 1)
         self.stage_selector.blockSignals(False)
-        self.refresh_display_options()
+
         self.refresh_view()
-        self.canvas.view.autoRange()
 
     def refresh_view(self, *_):
-        """Shows the selected stage's color frame and statistics."""
+        """Passes the current inspection and selected stage to both displays"""
         if self.result is None:
             return
-        frame = self.result.frames[self.stage_selector.currentText()]
-        self.canvas.display_image(frame.color_frame)
+
+        stage = self.stage_selector.currentText()
+        self.canvas.display(self.result, stage)
         self.statistics.display(
-            get_statistics(
-                self.result,
-                self.stage_selector.currentText(),
-                actual_weight=self.selection["actual_weight"],
-            )
+            self.result,
+            stage,
+            actual_weight=self.selection["actual_weight"],
         )
