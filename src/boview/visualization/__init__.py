@@ -1,1 +1,1 @@
-"""Planned inspection of intermediate processing results."""
+"""Interactive visualization of processing results."""
