@@ -1,0 +1,116 @@
+"""End-to-end inspection using the sample images and bundled models."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from boview.pipeline.setup import load_color_frame, load_depth_frame
+from boview.visualization import data
+
+
+def test_inspect_sample_frame():
+    sample = Path(__file__).resolve().parent / "data"
+    color = load_color_frame(str(sample / "color.jpg"))
+    depth = load_depth_frame(str(sample / "depth.png"))
+    color_before = color.copy()
+    depth_before = depth.copy()
+    result = data.inspect_frame(
+        color_frame=color,
+        depth_frame=depth,
+        camera_height=3154,
+    )
+
+    stages = [
+        "start",
+        "preprocess",
+        "segment",
+        "filter",
+        "postprocess",
+        "keypoint",
+        "align",
+        "model",
+    ]
+    assert list(result.frames) == stages
+    assert list(result.timings) == stages
+
+    # Each stage has its own status and finite, consistent timing measurements.
+    previous_elapsed = 0.0
+    for stage in stages:
+        frame = result.frames[stage]
+        statistics = data.get_statistics(result, stage, actual_weight=336)
+        timing = result.timings[stage]
+        duration = timing["stage_time_s"]
+        elapsed = timing["elapsed_time_s"]
+
+        assert frame.stage == statistics["stage"] == stage
+        assert (
+            frame.status
+            == statistics["status"]
+            == ("accepted" if stage == "model" else "pending")
+        )
+        assert "rejection_reason" not in statistics
+        assert statistics["camera_height"] == 3154
+        assert np.isfinite([duration, elapsed]).all()
+        assert 0 <= duration <= elapsed
+        assert elapsed >= previous_elapsed
+        assert duration <= elapsed - previous_elapsed + 1e-9
+        assert statistics["stage_time_s"] == duration
+        assert statistics["elapsed_time_s"] == elapsed
+        previous_elapsed = elapsed
+
+        if stage != "model":
+            for name in (
+                "predicted_weight",
+                "total_time_s",
+                "features",
+                "error",
+                "abs_error",
+                "sq_error",
+                "rel_error",
+            ):
+                assert name not in statistics
+
+    assert result.timings["start"] == {"stage_time_s": 0.0, "elapsed_time_s": 0.0}
+
+    # Original inputs remain unchanged; preprocessing converts raw depth to height.
+    np.testing.assert_array_equal(result.frames["start"].color_frame, color_before)
+    np.testing.assert_array_equal(result.frames["start"].height_frame, depth_before)
+    np.testing.assert_array_equal(color, color_before)
+    np.testing.assert_array_equal(depth, depth_before)
+    expected_height = np.where(
+        depth_before == 0, 0, np.maximum(3154 - depth_before.astype(float), 0)
+    )
+    np.testing.assert_array_equal(
+        result.frames["preprocess"].height_frame, expected_height
+    )
+    assert result.frames["start"].color_mask is None
+    assert result.frames["segment"].mask_iou is None
+    assert result.frames["postprocess"].keypoints is None
+    assert result.frames["keypoint"].keypoints is not None
+
+    # Quality statistics become available at filtering and pass default thresholds.
+    filtered = data.get_statistics(result, "filter")
+    assert 0.85 <= filtered["mask_iou"] <= 1
+    assert 0 <= filtered["percentage_zero"] <= 2
+    assert "mask_iou" not in data.get_statistics(result, "segment")
+    assert "percentage_zero" not in data.get_statistics(result, "segment")
+
+    # Overall timing and prediction errors agree with the final saved frame.
+    final = result.frames["model"]
+    statistics = data.get_statistics(result, "model", actual_weight=336)
+    assert len(final.features) == 20
+    assert np.isfinite(list(final.features.values())).all()
+    assert statistics["features"] == final.features
+    assert statistics["predicted_weight"] == final.weight
+    assert statistics["actual_weight"] == 336
+    error = final.weight - 336
+    assert statistics["error"] == pytest.approx(error)
+    assert statistics["abs_error"] == pytest.approx(abs(error))
+    assert statistics["sq_error"] == pytest.approx(error**2)
+    assert statistics["rel_error"] == pytest.approx(abs(error) / 336)
+    assert statistics["abs_error"] < 10
+    total = statistics["total_time_s"]
+    assert total == result.timings["model"]["elapsed_time_s"] > 0
+    assert sum(t["stage_time_s"] for t in result.timings.values()) <= total + 1e-9
+    assert "error" not in data.get_statistics(result, "model")
