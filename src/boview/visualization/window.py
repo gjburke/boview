@@ -1,7 +1,8 @@
 """Controls, layout, and interactions for the visualization"""
 
-import cv2
 import numpy as np
+from PySide6.QtCore import QThread, Slot
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFileDialog,
@@ -10,6 +11,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -19,6 +21,40 @@ from ..pipeline.setup import load_color_frame, load_depth_frame
 from .canvas import Canvas
 from .data import InspectionResult, inspect_frame
 from .statistics import StatisticsPanel
+
+
+class InspectionWorker(QThread):
+    """Loads images and runs inspection without blocking the window"""
+
+    def __init__(self, configuration: dict, parent: QWidget):
+        super().__init__(parent)
+        self.configuration = configuration
+        self.color_frame: np.ndarray | None = None
+        self.depth_frame: np.ndarray | None = None
+        self.result: InspectionResult | None = None
+        self.error: str | None = None
+
+    def run(self):
+        """Loads the submitted images and captures inspection results or errors"""
+        try:
+            self.color_frame = load_color_frame(self.configuration["color_frame"])
+            self.depth_frame = load_depth_frame(self.configuration["depth_frame"])
+            if self.depth_frame is None:
+                raise ValueError("The depth frame could not be loaded.")
+            if self.depth_frame.shape != self.color_frame.shape[:2]:
+                raise ValueError(
+                    "Color and depth frames must have matching dimensions."
+                )
+
+            self.result = inspect_frame(
+                color_frame=self.color_frame,
+                depth_frame=self.depth_frame,
+                camera_height=self.configuration["camera_height"],
+                min_iou=self.configuration["min_iou"],
+                max_percentage_zero=self.configuration["max_percentage_zero"],
+            )
+        except Exception as exc:
+            self.error = str(exc)
 
 
 class ViewerWindow(QWidget):
@@ -31,6 +67,8 @@ class ViewerWindow(QWidget):
         self.result: InspectionResult | None = None
         self.color_frame: np.ndarray | None = None
         self.depth_frame: np.ndarray | None = None
+        self.worker: InspectionWorker | None = None
+        self._close_when_finished = False
 
         self.color_path = QLineEdit()
         self.depth_path = QLineEdit()
@@ -67,16 +105,26 @@ class ViewerWindow(QWidget):
             "QPushButton:hover { background-color: #2ea043; }"
             "QPushButton:pressed { background-color: #196c2e; }"
         )
+        self.loading_indicator = QProgressBar()
+        self.loading_indicator.setRange(0, 0)
+        self.loading_indicator.setTextVisible(False)
+        self.loading_indicator.setFixedWidth(80)
+        self.loading_indicator.hide()
         self.canvas = Canvas()
         self.statistics = StatisticsPanel()
 
         layout = QVBoxLayout(self)
-        self.build_input_section(layout)
+        self.input_section = QWidget()
+        input_layout = QVBoxLayout(self.input_section)
+        input_layout.setContentsMargins(0, 0, 0, 0)
+        self.build_input_section(input_layout)
+        layout.addWidget(self.input_section)
 
         navigation = QHBoxLayout()
         navigation.addWidget(QLabel("Stage"))
         navigation.addWidget(self.stage_bar, 1)
         navigation.addSpacing(12)
+        navigation.addWidget(self.loading_indicator)
         navigation.addWidget(self.submit_button)
         layout.addLayout(navigation)
 
@@ -186,40 +234,70 @@ class ViewerWindow(QWidget):
         }
 
     def submit(self):
-        """Loads frame inputs and runs inspection before updating both displays
+        """Validates settings and starts inspection with a visible busy indicator
 
-        Shows a warning for invalid inputs or image-loading errors and keeps the
-        previous inspection displayed when submission fails.
+        Prevents duplicate submissions while the worker loads images and models.
+        Previous results remain available until inspection succeeds.
         """
+        if self.worker is not None:
+            return
+
         try:
             configuration = self.get_configuration()
-            color = load_color_frame(configuration["color_frame"])
-            depth = load_depth_frame(configuration["depth_frame"])
-            if depth is None:
-                raise ValueError("The depth frame could not be loaded.")
-            if depth.shape != color.shape[:2]:
-                raise ValueError(
-                    "Color and depth frames must have matching dimensions."
-                )
-            result = inspect_frame(
-                color_frame=color,
-                depth_frame=depth,
-                camera_height=configuration["camera_height"],
-                min_iou=configuration["min_iou"],
-                max_percentage_zero=configuration["max_percentage_zero"],
-            )
-        except (ValueError, OSError, cv2.error) as exc:
+        except ValueError as exc:
             QMessageBox.warning(self, "Unable to inspect frames", str(exc))
             return
 
-        self.selection = configuration
-        self.color_frame = color
-        self.depth_frame = depth
-        self.result = result
+        self.submit_button.setEnabled(False)
+        self.submit_button.setText("Processing...")
+        self.input_section.setEnabled(False)
+        self.loading_indicator.show()
 
+        self.worker = InspectionWorker(configuration, self)
+        self.worker.finished.connect(self.finish_inspection)
+        self.worker.start()
+
+    @Slot()
+    def finish_inspection(self):
+        """Restores controls and applies worker results on the UI thread
+
+        Shows a warning on failure while retaining the previous inspection.
+        Completes a pending window close after the worker has finished.
+        """
+        worker = self.worker
+        self.worker = None
+        worker.deleteLater()
+
+        self.loading_indicator.hide()
+        self.submit_button.setText("Submit")
+        self.submit_button.setEnabled(True)
+        self.input_section.setEnabled(True)
+
+        if self._close_when_finished:
+            self.close()
+            return
+        if worker.error is not None:
+            QMessageBox.warning(self, "Unable to inspect frames", worker.error)
+            return
+
+        self.selection = worker.configuration
+        self.color_frame = worker.color_frame
+        self.depth_frame = worker.depth_frame
+        self.result = worker.result
         self.update_stage_buttons()
-
         self.refresh_view()
+
+    def closeEvent(self, event: QCloseEvent):
+        """Waits for active processing before allowing the window to close
+
+        Args:
+            event: Qt close event for the window
+        """
+        if self.worker is not None:
+            self._close_when_finished = True
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     def update_stage_buttons(self):
         """Creates mutually exclusive buttons for the reached inspection stages

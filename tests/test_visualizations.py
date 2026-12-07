@@ -15,6 +15,7 @@ def test_submit_inspects_frame(monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     pytest.importorskip("PySide6")
     pytest.importorskip("pyqtgraph")
+    from PySide6.QtCore import QEventLoop, QTimer
     from PySide6.QtWidgets import QApplication
 
     from boview.visualization.window import ViewerWindow
@@ -27,11 +28,33 @@ def test_submit_inspects_frame(monkeypatch):
     viewer.camera_height.setText("3154")
     viewer.actual_weight.setText("336")
 
+    def wait_for_inspection():
+        loop = QEventLoop()
+        timer = QTimer()
+        timer.setSingleShot(True)
+        timer.timeout.connect(loop.quit)
+        viewer.worker.finished.connect(loop.quit)
+        timer.start(60000)
+        if not viewer.worker.isFinished():
+            loop.exec()
+        timer.stop()
+        app.processEvents()
+        assert viewer.worker is None
+        assert viewer.loading_indicator.isHidden()
+        assert viewer.submit_button.isEnabled()
+        assert viewer.submit_button.text() == "Submit"
+        assert viewer.input_section.isEnabled()
+
     try:
         with patch(
             "boview.visualization.window.inspect_frame", wraps=data.inspect_frame
         ) as inspect:
             viewer.submit_button.click()
+            assert not viewer.loading_indicator.isHidden()
+            assert not viewer.submit_button.isEnabled()
+            assert viewer.submit_button.text() == "Processing..."
+            assert not viewer.input_section.isEnabled()
+            wait_for_inspection()
 
         inspect.assert_called_once_with(
             color_frame=viewer.color_frame,
@@ -103,7 +126,25 @@ def test_submit_inspects_frame(monkeypatch):
         )
         np.testing.assert_allclose(viewer.canvas.image_item.getLevels(), (0, 255))
         inspect.assert_called_once()
+
+        previous_result = viewer.result
+        with (
+            patch(
+                "boview.visualization.window.inspect_frame",
+                side_effect=ValueError("Inspection failed"),
+            ),
+            patch("boview.visualization.window.QMessageBox.warning") as warning,
+        ):
+            viewer.submit_button.click()
+            wait_for_inspection()
+            warning.assert_called_once_with(
+                viewer, "Unable to inspect frames", "Inspection failed"
+            )
+        assert viewer.result is previous_result
     finally:
+        if viewer.worker is not None:
+            viewer.worker.wait()
+            app.processEvents()
         viewer.close()
 
 
