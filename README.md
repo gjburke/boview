@@ -66,6 +66,12 @@ python -m ruff format --check .
 
 We use ProsperDocs (Continuation of version 1x MkDocs) and mkdocstrings[python] for our documentation.
 
+To install the documentation dependencies:
+
+```
+python -m pip install ".[docs]"
+```
+
 To launch the documentation from the repo root:
 
 ```
@@ -76,4 +82,20 @@ And to generate a finished website, checking for build warnings:
 
 ```
 python -m properdocs build --strict
+```
+
+## Visualization
+
+We use PySide6 and PyQtGraph for the per-frame visualization of this pipeline.
+
+To install the visualization dependencies:
+
+```
+python -m pip install ".[visualization]"
+```
+
+To run the visualization:
+
+```
+python -m boview.visualization
 ```
