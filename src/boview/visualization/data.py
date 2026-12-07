@@ -1,4 +1,4 @@
-"""Saved processing stages, display rules, and inspection statistics."""
+"""Saved processing stages and inspection statistics."""
 
 from dataclasses import dataclass
 from functools import cache, partial
@@ -19,32 +19,6 @@ from ..pipeline.vision import (
     load_segmentation_model,
     segment_frame,
 )
-
-STAGE_OPTIONS = {
-    "start": {"bases": ("color", "depth"), "overlays": ()},
-    "preprocess": {"bases": ("color", "height"), "overlays": ()},
-    "segment": {
-        "bases": ("color", "height"),
-        "overlays": ("color_mask", "height_mask"),
-    },
-    "filter": {
-        "bases": ("color", "height"),
-        "overlays": ("color_mask", "height_mask"),
-    },
-    "postprocess": {
-        "bases": ("color", "height"),
-        "overlays": ("refined_mask",),
-    },
-    "keypoint": {
-        "bases": ("color", "height"),
-        "overlays": ("refined_mask", "keypoints"),
-    },
-    "align": {"bases": ("height",), "overlays": ("refined_mask", "keypoints")},
-    "model": {"bases": ("height",), "overlays": ("refined_mask", "keypoints")},
-}
-# At start, depth is stored in height_frame. From postprocess onward,
-# refined_mask refers to height_mask. These rules limit display options;
-# the viewer must also check that the requested arrays are available.
 
 
 @dataclass(frozen=True)

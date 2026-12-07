@@ -40,6 +40,9 @@ def test_submit_inspects_frame(monkeypatch):
             max_percentage_zero=2.0,
         )
         assert viewer.result.frames["model"].status == "accepted"
+        assert viewer.base_selector.currentText() == "Color"
+        viewer.overlay_toggles["refined_mask"].click()
+        assert "Overlays: Refined mask" in viewer.display_summary.text()
         np.testing.assert_array_equal(
             viewer.canvas.image_item.image, viewer.result.frames["model"].color_frame
         )
@@ -57,6 +60,10 @@ def test_submit_inspects_frame(monkeypatch):
         assert viewer.statistics.value_labels["stage"].text() == "start"
         assert viewer.statistics.value_labels["predicted_weight"].isHidden()
         assert viewer.statistics.features_toggle.isHidden()
+        viewer.base_selector.setCurrentText("Depth")
+        assert "Base image: Depth" in viewer.display_summary.text()
+        assert "Overlays: None" in viewer.display_summary.text()
+        assert not viewer.overlay_toggles["refined_mask"].isEnabled()
         inspect.assert_called_once()
     finally:
         viewer.close()
