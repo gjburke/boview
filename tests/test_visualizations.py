@@ -64,6 +64,29 @@ def test_submit_inspects_frame(monkeypatch):
         assert "Base image: Depth" in viewer.canvas.display_summary.text()
         assert "Overlays: None" in viewer.canvas.display_summary.text()
         assert not viewer.canvas.overlay_toggles["refined_mask"].isEnabled()
+        np.testing.assert_array_equal(
+            viewer.canvas.image_item.image, viewer.depth_frame
+        )
+        np.testing.assert_allclose(
+            viewer.canvas.image_item.getLevels(), (0, viewer.depth_frame.max())
+        )
+
+        viewer.stage_selector.setCurrentText("preprocess")
+        viewer.canvas.base_selector.setCurrentText("Height")
+        np.testing.assert_array_equal(
+            viewer.canvas.image_item.image,
+            viewer.result.frames["preprocess"].height_frame,
+        )
+        viewer.stage_selector.setCurrentText("align")
+        assert viewer.canvas.base_selector.currentText() == "Height"
+        np.testing.assert_array_equal(
+            viewer.canvas.image_item.image, viewer.result.frames["align"].height_frame
+        )
+        viewer.canvas.base_selector.setCurrentText("Color")
+        np.testing.assert_array_equal(
+            viewer.canvas.image_item.image, viewer.result.frames["align"].color_frame
+        )
+        np.testing.assert_allclose(viewer.canvas.image_item.getLevels(), (0, 255))
         inspect.assert_called_once()
     finally:
         viewer.close()

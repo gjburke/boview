@@ -1,6 +1,5 @@
 """Image display controls and rendering for inspection stages"""
 
-import numpy as np
 import pyqtgraph as pg
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -11,6 +10,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..pipeline.frame import PipelineFrame
 from .data import InspectionResult
 
 STAGE_OPTIONS = {
@@ -77,10 +77,10 @@ class Canvas(QWidget):
         self.refresh_display_options()
 
     def display(self, result: InspectionResult, stage: str):
-        """Displays a saved stage's color frame and updates its selection controls
+        """Displays a saved stage using the current base and overlay selections
 
         Fits the image for a new inspection and preserves zoom between stages.
-        Base and overlay selections update preview text only.
+        Overlay selections update preview text only until rendering is implemented.
 
         Args:
             result: saved inspection frames and timings
@@ -89,13 +89,11 @@ class Canvas(QWidget):
         Raises:
             KeyError: the selected stage was not reached
         """
-        frame = result.frames[stage]
         new_inspection = result is not self.result
 
         self.result = result
         self.stage = stage
         self.refresh_display_options()
-        self.display_image(frame.color_frame)
 
         if new_inspection:
             self.view.autoRange()
@@ -114,7 +112,7 @@ class Canvas(QWidget):
         self.overlay_toggles = {}
         for key, label in OVERLAY_LABELS.items():
             toggle = QCheckBox(label)
-            toggle.toggled.connect(self.update_display_summary)
+            toggle.toggled.connect(self.refresh_display)
             self.overlay_toggles[key] = toggle
             controls.addWidget(toggle)
 
@@ -124,9 +122,9 @@ class Canvas(QWidget):
         self.display_summary = QLabel()
         self.display_summary.setWordWrap(True)
         self.display_summary.setToolTip(
-            "Preview only: base and overlay choices are not applied yet."
+            "Base image choices are applied. Overlay choices are preview only."
         )
-        self.base_selector.currentTextChanged.connect(self.update_display_summary)
+        self.base_selector.currentTextChanged.connect(self.refresh_display)
 
     def refresh_display_options(self, *_):
         """Updates stage choices while preserving supported selections"""
@@ -145,24 +143,49 @@ class Canvas(QWidget):
             toggle.setEnabled(key in options["overlays"])
             toggle.setVisible(key in options["overlays"])
 
-        self.update_display_summary()
+        self.refresh_display()
 
-    def update_display_summary(self, *_):
-        """Shows base and enabled overlay selections in the preview text"""
-        overlays = [
-            toggle.text()
-            for toggle in self.overlay_toggles.values()
+    def refresh_display(self, *_):
+        """Reads selected options, updates the summary, and redraws the saved frame"""
+        base = self.base_selector.currentData()
+        overlays = tuple(
+            key
+            for key, toggle in self.overlay_toggles.items()
             if toggle.isEnabled() and toggle.isChecked()
-        ]
+        )
+        overlay_names = ", ".join(OVERLAY_LABELS[key] for key in overlays)
         self.display_summary.setText(
             f"Base image: {self.base_selector.currentText()} · "
-            f"Overlays: {', '.join(overlays) or 'None'} (preview)"
+            f"Overlays: {overlay_names or 'None'} (overlays preview)"
         )
 
-    def display_image(self, image: np.ndarray):
-        """Updates the displayed RGB image without changing zoom
+        if self.result is not None:
+            self.display_image(self.result.frames[self.stage], base, overlays)
+
+    def display_image(
+        self,
+        frame: PipelineFrame,
+        base: str,
+        overlays: tuple[str, ...] = (),
+    ):
+        """Draws a stage's base image using the supplied display options
+
+        Depth and height use grayscale from zero to the frame's maximum value.
+        Overlay identifiers are accepted for future rendering and currently have
+        no effect on the image. Saved arrays and the current zoom are unchanged.
 
         Args:
-            image: HxWx3 uint8 RGB image from the selected stage
+            frame: saved snapshot for the selected stage
+            base: color, depth, or height; depth uses height_frame at start
+            overlays: selected overlay identifiers, currently preview only
+
+        Raises:
+            KeyError: the base image identifier is unknown
         """
-        self.image_item.setImage(image, autoLevels=False, levels=(0, 255))
+        image = {
+            "color": frame.color_frame,
+            "depth": frame.height_frame,
+            "height": frame.height_frame,
+        }[base]
+        levels = (0, 255) if base == "color" else (0, max(float(image.max()), 1.0))
+        self.image_item.setImage(image, autoLevels=False, levels=levels)
